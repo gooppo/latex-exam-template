@@ -1,0 +1,532 @@
+% !TeX program = xelatex
+% ============================================================
+% 大学期末考试 LaTeX 模板（单文件）
+%
+% 编译：xelatex exam-template.tex，连续编译两次
+% 依赖：TeX Live 2026（ctexart、exam-zh、lastpage 等）
+%
+% 文件结构：
+%   一、样式与版式
+%   二、试卷信息
+%   三、正文（示例题目，可整段替换）
+%
+% 大题模式：本模板默认使用 \examsection 组织大题；
+% 无大题模式：删除 \examsection，系统会自动在每题结束后开启计分单元并放置评分框。
+%
+% 常用修改：
+%   - 学生版/教师版：\showanswersfalse / \showanswerstrue
+%   - 题目分值：在各 question/problem 的 [points = ...] 中填写
+%   - 选择题：question 内嵌套 choices 环境，选项以 \item 分隔
+%   - 大题总分、总分、总页数自动计算，需连续编译两次
+% ============================================================
+
+% UTF8：源文件编码；a4paper：A4 纸张；zihao=-4：正文小四号（12pt）
+\documentclass[UTF8, a4paper, zihao = -4]{ctexart}
+
+% ---------------- 宏包 ----------------
+\usepackage{amsmath}          % 数学公式
+\usepackage{array}            % 表格 m{} 列与单元格居中
+\usepackage{multirow}         % 统分表“累分人”跨行合并
+\usepackage{etoolbox}         % exam-zh 内部依赖
+\usepackage{graphicx}         % 图片插入
+\usepackage{geometry}         % 页面尺寸与边距
+\usepackage{fancyhdr}         % 页脚页码
+\usepackage{lastpage}         % 总页数 \pageref{LastPage}
+\usepackage{tikzpagenodes}    % 页面外框定位
+\usepackage{exam-zh-question} % 题目、填空、解答环境
+\usepackage{exam-zh-choices}  % 选择题选项排版（choices 环境）
+\usepackage{exam-zh-math}     % exam-zh 数学排版
+
+% exam-zh 的 \examsetup 通常由 exam-zh.cls 提供；
+% 这里使用 ctexart + 模块宏包，因此补一个同名转发接口。
+\ExplSyntaxOn
+\NewDocumentCommand \examsetup { m }
+  { \keys_set:nn { exam-zh } {#1} }
+\ExplSyntaxOff
+
+% ============================================================
+% 一、样式与版式（一般无需修改）
+% ============================================================
+
+% 页面边距：左右不等宽以匹配原试卷版式；headheight 设为 0 表示不使用页眉。
+\geometry{
+  a4paper,
+  left      = 25.2mm,
+  right     = 19.3mm,
+  top       = 23.9mm,
+  bottom    = 22mm,
+  footskip  = 10mm,
+  headheight = 0pt
+}
+
+% 正文行距与首行缩进；parindent=2em 即两个汉字宽度。
+\linespread{1.25}
+\setlength{\parindent}{2em}
+
+% \examfont{字号}{行距}：按磅值设置字号，并将行距倍数重置为 1，
+% 避免继承 \linespread{1.25} 造成二次放大。
+\newcommand{\examfont}[2]{%
+  \fontsize{#1}{#2}\linespread{1}\selectfont
+}
+
+% 试卷信息行与统分表的统一宽度，略小于页面外框（外框约 480pt）。
+\newlength{\examtablewidth}
+\setlength{\examtablewidth}{450pt}
+
+% 页面外框：在正文区域外 5.4pt 处绘制 1.5pt 边框，对应 Word 表格单元格边距。
+% 使用 shipout/background 保证每一页都绘制同样的外框。
+\AddToHook{shipout/background}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[line width = 1.5pt]
+      ([xshift = -5.4pt, yshift = 5.4pt] current page text area.north west)
+      rectangle
+      ([xshift = 5.4pt, yshift = -5.4pt] current page text area.south east);
+  \end{tikzpicture}%
+}
+
+% ---------------- 页脚 ----------------
+% 只保留居中页码，格式为“第 x 页/共 x 页”；总页数由 LastPage 自动读取。
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\zihao{5}第\thepage{}页/共\pageref{LastPage}{}页}
+
+% ---------------- 答案开关 ----------------
+% \showanswerstrue  ：教师版，显示填空答案、括号答案与解答
+% \showanswersfalse ：学生版，隐藏答案与解答
+\newif\ifshowanswers
+\showanswersfalse
+
+\ifshowanswers
+  \examsetup{
+    % 选择题等括号内答案：true 显示，false 隐藏
+    paren/show-answer     = true,
+    % 填空题答案：true 显示，false 隐藏
+    fillin/show-answer    = true,
+    % 解答显示方式：show-stay 显示并留在原位；hide 隐藏
+    solution/show-solution = show-stay,
+    % 解答结束符号（QED）：true 显示，false 隐藏
+    solution/show-qed     = false
+  }
+\else
+  \examsetup{
+    paren/show-answer     = false,
+    fillin/show-answer    = false,
+    solution/show-solution = hide
+  }
+\fi
+
+% ---------------- 题目样式 ----------------
+\examsetup{
+  % 选择题、填空题（question 环境）不在题干前显示分值，分值由 [points = ...] 记录并计入统分表。
+  question/show-points         = auto,
+  fillin/no-answer-type        = none,  % 填空线后不标注答案类型
+  fillin/width                 = 2.8cm, % 填空线宽度
+  % 简答、计算等解答题（problem 环境）保留题前分值显示。
+  problem/show-points          = auto,
+  problem/points-separate-par  = false  % 分值不单独成段，紧接题目
+}
+
+% ---------------- 分值统计与统分表 ----------------
+% 总分采用两轮编译：
+%   第一轮：根据每道题的 points 汇总各大题分值，写入 .aux；
+%   第二轮：从 .aux 读取并显示到统分表和大题标题。
+\ExplSyntaxOn
+\clist_new:N \g__exam_display_totals_clist   % 上一轮各大题总分（用于显示）
+\clist_new:N \g__exam_current_totals_clist   % 本轮各大题总分（写入 .aux）
+\int_new:N \g__exam_current_section_points_int % 当前大题的分值累加器
+\bool_new:N \g__exam_section_started_bool    % 是否已经进入过大题
+\bool_new:N \g__exam_section_mode_bool       % 当前试卷是否使用 \examsection 大题模式
+\clist_const:Nn \c__exam_ordinal_clist { 一, 二, 三, 四, 五, 六, 七 }
+
+% 文档开始时读取上一轮的 \examAllSectionTotals；首次编译时不存在，显示为 ??。
+\AtBeginDocument
+  {
+    \cs_if_exist:NT \examAllSectionTotals
+      {
+        \clist_gset:Nx \g__exam_display_totals_clist
+          { \examAllSectionTotals }
+      }
+  }
+
+% 结束当前大题：把累加结果追加到本轮总分列表。
+\NewDocumentCommand \examfinishsection { }
+  {
+    \bool_if:NT \g__exam_section_started_bool
+      {
+        \clist_gput_right:Nx \g__exam_current_totals_clist
+          { \int_use:N \g__exam_current_section_points_int }
+      }
+  }
+
+% 开始新的大题：先结算上一大题，再清空累加器。
+\NewDocumentCommand \examstartsection { }
+  {
+    \examfinishsection
+    \bool_gset_true:N \g__exam_section_started_bool
+    \int_gzero:N \g__exam_current_section_points_int
+  }
+
+% 标记当前试卷使用大题模式；由 \examsection 自动调用。
+\NewDocumentCommand \examsetmode { }
+  { \bool_gset_true:N \g__exam_section_mode_bool }
+
+% 无大题模式：每道题开始时自动开启一个计分单元。
+\NewDocumentCommand \exammaybeautostart { }
+  {
+    \bool_if:NF \g__exam_section_mode_bool
+      { \examstartsection }
+  }
+
+% 无大题模式：题目结束后自动放置评分框；大题模式不额外添加。
+\NewDocumentCommand \exammaybescore { }
+  {
+    \bool_if:NF \g__exam_section_mode_bool
+      { \questionscore }
+  }
+
+% 在 question / problem 开始后读取 points，并计入当前大题。
+% 仅累加正分值，points 缺省、为 0 或负数时不计入。
+% 注意：这里包装了 exam-zh 的内部函数；升级 exam-zh 后如报错需同步调整。
+\cs_set_eq:NN \__exam_orig_question_begin:nn \__examzh_question_begin:nn
+\cs_set:Npn \__examzh_question_begin:nn #1#2
+  {
+    \exammaybeautostart
+    \int_zero:N \l__examzh_question_points_int
+    \__exam_orig_question_begin:nn {#1}{#2}
+    \int_compare:nNnT { \l__examzh_question_points_int } > { 0 }
+      {
+        \int_gadd:Nn \g__exam_current_section_points_int
+          { \l__examzh_question_points_int }
+      }
+  }
+
+\cs_set_eq:NN \__exam_orig_problem_begin:nn \__examzh_problem_begin:nn
+\cs_set:Npn \__examzh_problem_begin:nn #1#2
+  {
+    \exammaybeautostart
+    \int_zero:N \l__examzh_question_points_int
+    \__exam_orig_problem_begin:nn {#1}{#2}
+    \int_compare:nNnT { \l__examzh_question_points_int } > { 0 }
+      {
+        \int_gadd:Nn \g__exam_current_section_points_int
+          { \l__examzh_question_points_int }
+      }
+  }
+
+% 文档结束时结算最后一个大题，并把本轮总分写入 .aux。
+\makeatletter
+\AtEndDocument
+  {
+    \examfinishsection
+    \iow_now:Nx \@auxout
+      {
+        \exp_not:N \gdef
+        \exp_not:N \examAllSectionTotals
+        { \clist_use:Nn \g__exam_current_totals_clist {,} }
+      }
+  }
+\makeatother
+
+% \examordinal{编号}：输出第 1～7 个大题的中文序号。
+\NewDocumentCommand \examordinal { m }
+  { \clist_item:Nn \c__exam_ordinal_clist {#1} }
+
+% \examscorecell{编号}：输出第 n 个大题的题分；未填写时留空。
+\NewDocumentCommand \examscorecell { m }
+  {
+    \int_compare:nNnT {#1} < { \clist_count:N \g__exam_display_totals_clist + 1 }
+      { \textbf{ \clist_item:Nn \g__exam_display_totals_clist {#1} } }
+  }
+
+% \examscoretotal：输出各大题分值之和。
+\NewDocumentCommand \examscoretotal { }
+  {
+    \textbf{
+      \clist_if_empty:NTF \g__exam_display_totals_clist
+        { 0 }
+        { \int_eval:n { \clist_use:Nn \g__exam_display_totals_clist { + } } }
+    }
+  }
+
+% \examgetdisplaytotal{编号}：读取第 n 个大题总分；首次编译时显示 ??。
+\NewDocumentCommand \examgetdisplaytotal { m }
+  {
+    \int_compare:nNnTF {#1} < { \clist_count:N \g__exam_display_totals_clist + 1 }
+      { \clist_item:Nn \g__exam_display_totals_clist {#1} }
+      { ?? }
+  }
+\ExplSyntaxOff
+
+% ---------------- 统分表 ----------------
+% 结构：题号 | 一～七 | 总分 | 累分人
+% 说明：累分人位于第一行，第二、三行合并；总宽约 450pt，居中。
+\newcommand{\makescoretable}{%
+  {\examfont{10.5pt}{12pt}%
+   \renewcommand{\arraystretch}{1.7}% 行高
+   \setlength{\arrayrulewidth}{0.8pt}% 表格线宽
+   \setlength{\tabcolsep}{0pt}% 取消列间距，列宽由 m{} 精确控制
+   \noindent\centerline{%
+     \begin{tabular}{
+         | >{\centering\arraybackslash}m{56pt}
+         | *{7}{>{\centering\arraybackslash}m{41pt}|}
+         >{\centering\arraybackslash}m{41pt}|
+         >{\centering\arraybackslash}m{57pt}|}
+       \hline
+       \textbf{题号}
+         & \textbf{\examordinal{1}} & \textbf{\examordinal{2}}
+         & \textbf{\examordinal{3}} & \textbf{\examordinal{4}}
+         & \textbf{\examordinal{5}} & \textbf{\examordinal{6}}
+         & \textbf{\examordinal{7}}
+         & \textbf{总分}
+         & \textbf{累分人} \\
+       \hline
+       \textbf{题分}
+         & \examscorecell{1} & \examscorecell{2} & \examscorecell{3}
+         & \examscorecell{4} & \examscorecell{5} & \examscorecell{6}
+         & \examscorecell{7}
+         & \examscoretotal
+         & \multirow{2}{*}{} \\
+       \cline{1-9}
+       \textbf{得分}
+         & & & & & & & & & \\
+       \hline
+     \end{tabular}}%
+   \par}%
+}
+
+% 每个大题前的“得分 / 评卷人”小表。
+\newcommand{\scorebox}{%
+  {\examfont{10.5pt}{16pt}%
+   \setlength{\arrayrulewidth}{0.6pt}%
+   \begin{tabular}{|c|c|}
+     \hline
+     \rule{0pt}{1.2em}\makebox[2.4em]{得分}
+       & \makebox[3.6em]{评卷人} \\ \hline
+     \rule{0pt}{2.0em} & \\ \hline
+   \end{tabular}}%
+}
+
+% 无大题模式下，系统自动在每题内容结束后放置的评分框；大题模式使用 \examsection 内的 \scorebox。
+\newcommand{\questionscore}{%
+  \par\vspace{2pt}%
+  \noindent\hspace*{10pt}\scorebox\par
+}
+
+% 无大题模式：题目结束后自动追加评分框；大题模式不追加。
+\AtEndEnvironment{question}{\exammaybescore}
+\AtEndEnvironment{problem}{\exammaybescore}
+
+% ---------------- 大题标题与答题空白 ----------------
+% 大题模式使用本命令；若改为无大题模式，删除 \examsection，
+% 系统会自动在每题结束后开启计分单元并放置评分框，无需手动调用辅助命令。
+% \examsection{标题}{补充说明}
+%   标题：如“填空题”；自动前缀“一、”等中文序号
+%   补充说明：如“每空 2 分”，可为空
+%   自动显示当前大题总分，格式由 \examsectionpointsformat 控制
+\newcounter{examsection}
+\newcommand{\examsection}[2]{%
+  \examsetmode
+  \par
+  \ifdim\pagetotal=0pt\relax
+    \vspace*{-11pt}% 位于页首时抵消 \topskip，避免标题离外框过远
+  \else
+    \vspace*{10pt}% 段前距
+  \fi
+  \stepcounter{examsection}%
+  \noindent
+  {\heiti\examfont{14pt}{16pt}\chinese{examsection}、#1（%
+     \examsectionpointsformat{\examgetdisplaytotal{\arabic{examsection}}}%
+     \if\relax\detokenize{#2}\relax\else ，#2\fi）}\par
+  \nopagebreak
+  \vspace{12pt}%
+  \noindent\hspace*{10pt}\scorebox\par
+  \vspace{18pt}%
+  \examstartsection
+  \questionsetup{index = 1}% 每个大题重新从第 1 题编号
+}
+
+% \answerspace{长度}：学生版保留答题空白；教师版自动隐藏。
+\newcommand{\answerspace}[1]{%
+  \ifshowanswers\else\par\vspace{#1}\fi
+}
+
+% ---------------- 试卷抬头 ----------------
+% 考生注意事项：页码总数由 LastPage 自动读取。
+\newcommand{\examnotice}{%
+  {\examfont{10.5pt}{16pt}%
+   \noindent\hspace*{5.25pt}考生注意事项：1、本试卷共 \pageref{LastPage} 页，
+   请查看试卷中是否有缺页。\par
+   \noindent\hspace*{78.75pt}2．考试结束后，考生不得将试卷、答题纸和草稿纸带出考场。\par}%
+}
+
+% 试卷抬头：标题、课程/日期、考生信息、统分表、注意事项。
+\newcommand{\examheader}{%
+  \vspace*{10pt}%
+  \noindent
+  {\centering\heiti\examfont{18pt}{22pt}%
+   \xeCJKsetup{CJKecglue={\hskip 0pt}}% 去掉中英文之间的自动空隙
+   \examtitle\par}
+  \vspace{24pt}%
+  \noindent
+  {\examfont{14pt}{20pt}%
+   \noindent\centerline{%
+     \begin{tabular*}{\examtablewidth}
+       {@{}l@{\extracolsep{\fill}}c@{\extracolsep{\fill}}l@{\extracolsep{\fill}}c@{}}
+       课程名称 & \underline{\makebox[5.9cm][c]{\examcourse}} &
+       考试日期 & \underline{\makebox[5.9cm][c]{%
+         \xeCJKsetup{CJKecglue={\hskip 0pt}}\examdate}}
+     \end{tabular*}}\par}%
+  \vspace{8pt}%
+  \noindent
+  {\examfont{14pt}{20pt}%
+   \noindent\centerline{%
+     \begin{tabular*}{\examtablewidth}
+       {@{}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{\extracolsep{\fill}}l@{}}
+       考生姓名 & \underline{\makebox[2.75cm][c]{}} &
+       学号 & \underline{\makebox[2.75cm][c]{}} &
+       专业 & \underline{\makebox[2.75cm][c]{}} &
+       座位号 & \underline{\makebox[1.95cm][c]{}}
+     \end{tabular*}}\par}%
+  \vspace{6pt}%
+  \makescoretable
+  \vspace{14pt}%
+  \examnotice
+}
+
+% ============================================================
+% 二、试卷信息（按需修改）
+% ============================================================
+% 整行标题：学校、学年、学期、试卷类型集中在此修改。
+\newcommand{\examtitle}{%
+  某某大学\ {\bfseries 20XX}～{\bfseries 20XX}\,学年第一学期
+  考试（{\bfseries A}卷）}
+\newcommand{\examcourse}{XXXX} % 课程名称（占位，可替换）
+\newcommand{\examdate}{20XX年XX月XX日} % 考试日期
+
+% 大题分值提示文字：#1 为自动计算出的分值。
+% 默认显示“共 X 分”；如需“本大题共 X 分”，改成 {本大题共#1分} 即可。
+\newcommand{\examsectionpointsformat}[1]{共#1分}
+
+% 各大题总分由正文中每道题的 points 参数自动累加；
+% 添加或删除题目后，连续编译两次即可更新统分表和标题分值。
+
+% ============================================================
+% 三、正文（示例题目，可整段替换）
+% ============================================================
+\begin{document}
+
+\examheader
+
+% ---------------- 一、选择题 ----------------
+% 单选题写法：question 内嵌套 choices 环境，选项以 \item 分隔；
+% 正确答案写在 \paren[答案] 中，仅在教师版（\showanswerstrue）显示。
+\examsection{选择题}{每题 3 分}
+
+\begin{question}[points = 3]
+  若 $a = 2$，$b = 3$，则 $a + b$ 的值为 \paren[B]
+  \begin{choices}
+    \item 4
+    \item 5
+    \item 6
+    \item 7
+  \end{choices}
+\end{question}
+
+\begin{question}[points = 3]
+  下列各数中，能被 3 整除的是 \paren[C]
+  \begin{choices}
+    \item 14
+    \item 22
+    \item 27
+    \item 35
+  \end{choices}
+\end{question}
+
+\begin{question}[points = 3]
+  长为 4、宽为 3 的长方形，其周长为 \paren[C]
+  \begin{choices}
+    \item 7
+    \item 12
+    \item 14
+    \item 24
+  \end{choices}
+\end{question}
+
+\begin{question}[points = 3]
+  若一个数的平方等于它本身，则该数不可能是 \paren[D]
+  \begin{choices}
+    \item 0
+    \item 1
+    \item 0 或 1
+    \item 2
+  \end{choices}
+\end{question}
+
+% ---------------- 二、填空题 ----------------
+% 题目总分统一写在 [points = ...] 中，解答末尾不再重复计分。
+% \fillin[答案]：学生版留空线，教师版显示答案。
+\examsection{填空题}{每空 2 分}
+
+\begin{question}[points = 8]
+  已知 $x + 2 = 5$，则 $x = $ \fillin[3]，$2x = $ \fillin[6]。\par
+  又 $x^{2} = $ \fillin[9]，$x - 1 = $ \fillin[2]。
+\end{question}
+
+% ---------------- 三、简答题 ----------------
+\newpage
+\examsection{简答题}{}
+
+\begin{problem}[points = 8]
+  请简述制定一份工作计划时通常需要考虑的主要环节，并说明各环节的作用。
+  % solution 仅在教师版显示；该题分值由开头的 points 参数标注。
+  \begin{solution}
+    一般包括明确目标、梳理资源、划分步骤、安排时间与评估反馈等环节。
+    明确目标确定工作方向；梳理资源界定可用条件；
+    划分步骤把目标分解为可执行的任务；安排时间保证进度可控；
+    评估反馈用于检查结果并修正后续计划。
+  \end{solution}
+\end{problem}
+
+% ---------------- 四、计算题 ----------------
+\newpage
+\examsection{计算题}{}
+
+\begin{problem}[points = 12]
+  已知数列 $\{a_n\}$ 的通项公式为 $a_n = 2n + 1$，
+  求其前 $n$ 项和 $S_n$，并计算 $S_{10}$。
+  \begin{solution}
+    该数列为等差数列，首项 $a_1 = 3$，公差 $d = 2$，故
+    \[
+      S_n = \frac{n(a_1 + a_n)}{2}
+          = \frac{n\left(3 + 2n + 1\right)}{2}
+          = n^{2} + 2n .
+    \]
+    \hspace*{2em}当 $n = 10$ 时，
+    \[
+      S_{10} = 10^{2} + 2 \times 10 = 120 .
+    \]
+  \end{solution}
+\end{problem}
+
+\answerspace{8cm}
+\begin{problem}[points = 12]
+  已知数列 $\{a_n\}$ 的通项公式为 $a_n = 2n + 1$，
+  求其前 $n$ 项和 $S_n$，并计算 $S_{10}$。
+  \begin{solution}
+    该数列为等差数列，首项 $a_1 = 3$，公差 $d = 2$，故
+    \[
+      S_n = \frac{n(a_1 + a_n)}{2}
+          = \frac{n\left(3 + 2n + 1\right)}{2}
+          = n^{2} + 2n .
+    \]
+    \hspace*{2em}当 $n = 10$ 时，
+    \[
+      S_{10} = 10^{2} + 2 \times 10 = 120 .
+    \]
+  \end{solution}
+\end{problem}
+
+\answerspace{8cm}
+
+\end{document}
